@@ -18,6 +18,7 @@ import { getSecret } from 'astro:env/server';
 
 const COOKIE = 'admin_session';
 const MAX_AGE = 60 * 60 * 24 * 7; // 7 days
+const SESSION_DOMAIN = 'treder.design:admin:v2:';
 
 
 const enc = new TextEncoder();
@@ -76,7 +77,7 @@ export async function issueAdminCookie(): Promise<string | null> {
   const key = secret();
   if (!key) return null;
   const issued = String(Date.now());
-  return `${issued}.${await hmac(issued, key)}`;
+  return `${issued}.${await hmac(SESSION_DOMAIN + issued, key)}`;
 }
 
 export async function isAdmin(cookieValue: string | undefined): Promise<boolean> {
@@ -85,14 +86,16 @@ export async function isAdmin(cookieValue: string | undefined): Promise<boolean>
   // be administrable even if someone somehow presents a valid signature.
   if (!key || !expectedPassword() || !cookieValue) return false;
 
-  const [issued, sig] = cookieValue.split('.');
-  if (!issued || !sig) return false;
+  const parts = cookieValue.split('.');
+  if (parts.length !== 2) return false;
+  const [issued, sig] = parts;
+  if (!/^\d{13}$/.test(issued) || !/^[0-9a-f]{64}$/.test(sig)) return false;
 
   const age = (Date.now() - Number(issued)) / 1000;
   if (!Number.isFinite(age) || age < 0 || age > MAX_AGE) return false;
 
   try {
-    return safeEqual(sig, await hmac(issued, key));
+    return safeEqual(sig, await hmac(SESSION_DOMAIN + issued, key));
   } catch {
     return false;
   }
@@ -100,3 +103,4 @@ export async function isAdmin(cookieValue: string | undefined): Promise<boolean>
 
 export const ADMIN_COOKIE = COOKIE;
 export const ADMIN_MAX_AGE = MAX_AGE;
+
